@@ -5,7 +5,7 @@ import { Screen } from './Screen';
 // Temporary content for tabs that aren't built yet. Removed as each phase lands.
 export function Placeholder({ title, note }: { title: string; note: string }) {
   return (
-    <Screen>
+    <Screen scroll={false}>
       <View style={styles.center}>
         <Text style={styles.title}>{title}</Text>
         <Text style={styles.note}>{note}</Text>
