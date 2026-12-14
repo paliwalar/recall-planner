@@ -26,6 +26,7 @@ export default function ObjectiveEditScreen() {
   const objectiveId = params.id ? Number(params.id) : null;
 
   const [text, setText] = useState('');
+  const [note, setNote] = useState(''); // the "what I missed" note; only editable for existing objectives
   const [exams, setExams] = useState<Exam[]>([]);
   const [selectedExamIds, setSelectedExamIds] = useState<number[]>([]);
   const [savedCount, setSavedCount] = useState(0);
@@ -34,7 +35,10 @@ export default function ObjectiveEditScreen() {
     listExams(db, courseId).then(setExams);
     if (objectiveId === null) return;
     getObjective(db, objectiveId).then((objective) => {
-      if (objective) setText(objective.text);
+      if (objective) {
+        setText(objective.text);
+        setNote(objective.recall_note);
+      }
     });
     getObjectiveExamIds(db, objectiveId).then(setSelectedExamIds);
   }, [db, courseId, objectiveId]);
@@ -51,7 +55,7 @@ export default function ObjectiveEditScreen() {
     if (objectiveId === null) {
       await createObjective(db, courseId, trimmedText, selectedExamIds);
     } else {
-      await updateObjective(db, objectiveId, trimmedText, selectedExamIds);
+      await updateObjective(db, objectiveId, trimmedText, selectedExamIds, note.trim());
     }
     router.back();
   }
@@ -90,6 +94,17 @@ export default function ObjectiveEditScreen() {
         autoFocus={objectiveId === null}
       />
 
+      {objectiveId !== null ? (
+        <Field
+          label="What I missed (your note for next time)"
+          value={note}
+          onChangeText={setNote}
+          placeholder="Optional. You can also write this while reviewing."
+          multiline
+          style={styles.noteInput}
+        />
+      ) : null}
+
       <SectionHeader title="Covered by which exams?" />
       {exams.length === 0 ? (
         <EmptyNote>This course has no exams yet. You can link this objective later.</EmptyNote>
@@ -124,6 +139,7 @@ export default function ObjectiveEditScreen() {
 }
 
 const styles = StyleSheet.create({
+  noteInput: { minHeight: 80 },
   checkbox: {
     width: 28,
     height: 28,

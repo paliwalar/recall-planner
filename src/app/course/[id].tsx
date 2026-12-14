@@ -4,9 +4,12 @@ import { useSQLiteContext } from 'expo-sqlite';
 
 import { Screen } from '@/components/Screen';
 import { Button, EmptyNote, Row, SectionHeader } from '@/components/ui';
+import { describeRating } from '@/components/ratings';
 import { getCourse, listExams, listObjectives } from '@/db/queries';
+import { loadSchedulerData } from '@/db/schedule';
 import { useFocusLoad } from '@/hooks/useFocusLoad';
 import { formatDateForDisplay } from '@/scheduler/dates';
+import { examReadiness } from '@/scheduler/plan';
 
 export default function CourseDetailScreen() {
   const db = useSQLiteContext();
@@ -15,16 +18,19 @@ export default function CourseDetailScreen() {
   const courseId = Number(params.id);
 
   const data = useFocusLoad(async () => {
-    const [course, exams, objectives] = await Promise.all([
+    const [course, exams, objectives, schedulerData] = await Promise.all([
       getCourse(db, courseId),
       listExams(db, courseId),
       listObjectives(db, courseId),
+      loadSchedulerData(db),
     ]);
-    return { course, exams, objectives };
+    // Readiness per exam: % of its objectives rated 3 or 4 ("—" if it has none).
+    const readiness = new Map(exams.map((exam) => [exam.id, examReadiness(exam.id, schedulerData.objectives)]));
+    return { course, exams, objectives, readiness };
   }, [db, courseId]);
 
   if (!data) return <Screen>{null}</Screen>;
-  const { course, exams, objectives } = data;
+  const { course, exams, objectives, readiness } = data;
   if (!course) {
     return (
       <Screen>
@@ -48,8 +54,11 @@ export default function CourseDetailScreen() {
         <Row
           key={exam.id}
           title={exam.name}
-          subtitle={formatDateForDisplay(exam.date)}
-          onPress={() => router.push({ pathname: '/exam/edit', params: { courseId, id: exam.id } })}
+          subtitle={`${formatDateForDisplay(exam.date)} · Ready: ${
+            readiness.get(exam.id) == null ? '—' : `${readiness.get(exam.id)}%`
+          }`}
+          // Opens the exam's breakdown; editing the exam is a button on that screen.
+          onPress={() => router.push({ pathname: '/exam/[id]', params: { id: exam.id } })}
         />
       ))}
 
@@ -63,7 +72,9 @@ export default function CourseDetailScreen() {
         <Row
           key={objective.id}
           title={objective.text}
-          subtitle={objective.exam_names ? `Exams: ${objective.exam_names}` : 'Not linked to an exam'}
+          subtitle={`${describeRating(objective.rating)} · ${
+            objective.exam_names ? `Exams: ${objective.exam_names}` : 'Not linked to an exam'
+          }`}
           onPress={() =>
             router.push({ pathname: '/objective/edit', params: { courseId, id: objective.id } })
           }

@@ -69,6 +69,11 @@ const MIGRATIONS: string[] = [
     ('reminder_time', '07:30'),
     ('dev_today_override', '');
   `,
+
+  // 2: a personal note per objective: "what I missed", shown at the next review
+  `
+  ALTER TABLE objectives ADD COLUMN recall_note TEXT NOT NULL DEFAULT '';
+  `,
 ];
 
 /** Runs when the app opens the database, before any screen is shown. */

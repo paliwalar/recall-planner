@@ -101,6 +101,15 @@ export function EmptyNote({ children }: { children: string }) {
   return <Text style={styles.empty}>{children}</Text>;
 }
 
+/** A coloured box for things the user shouldn't miss. */
+export function Banner({ kind, children }: { kind: 'info' | 'warning'; children: string }) {
+  return (
+    <View style={[styles.banner, kind === 'warning' ? styles.bannerWarning : styles.bannerInfo]}>
+      <Text style={styles.bannerText}>{children}</Text>
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
   button: {
     minHeight: 48,
@@ -154,4 +163,9 @@ const styles = StyleSheet.create({
   chevron: { fontSize: 22, color: '#aaa' },
 
   empty: { fontSize: 16, color: colors.muted, paddingVertical: 8 },
+
+  banner: { borderRadius: 10, padding: 14, borderLeftWidth: 5 },
+  bannerInfo: { backgroundColor: '#e8f1fd', borderLeftColor: colors.primary },
+  bannerWarning: { backgroundColor: '#fff4e0', borderLeftColor: '#e07b00' },
+  bannerText: { fontSize: 16, color: colors.text, lineHeight: 22 },
 });

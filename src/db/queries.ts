@@ -15,6 +15,7 @@ export type Objective = {
   last_reviewed: string | null;
   next_due: string | null;
   created_at: string;
+  recall_note: string; // the user's own "what I missed" note; '' if none
 };
 /** An objective plus the names of the exams it is linked to (for lists). */
 export type ObjectiveListItem = Objective & { exam_names: string | null };
@@ -125,20 +126,33 @@ async function setObjectiveExams(db: SQLiteDatabase, objectiveId: number, examId
   }
 }
 
+/** The objectives linked to one exam, weakest first (unrated, then 1, 2, 3, 4). */
+export function listExamObjectives(db: SQLiteDatabase, examId: number): Promise<Objective[]> {
+  return db.getAllAsync<Objective>(
+    `SELECT o.* FROM objectives o
+     JOIN objective_exams oe ON oe.objective_id = o.id
+     WHERE oe.exam_id = ?
+     ORDER BY o.rating, o.created_at, o.source_page, o.id`,
+    examId
+  );
+}
+
 export async function createObjective(
   db: SQLiteDatabase,
   courseId: number,
   text: string,
-  examIds: number[]
+  examIds: number[],
+  recallNote = ''
 ): Promise<number> {
   let id = 0;
   // A transaction, so we never save an objective without its exam links.
   await db.withTransactionAsync(async () => {
     const result = await db.runAsync(
-      'INSERT INTO objectives (course_id, text, rating, created_at) VALUES (?, ?, 0, ?)',
+      'INSERT INTO objectives (course_id, text, rating, created_at, recall_note) VALUES (?, ?, 0, ?, ?)',
       courseId,
       text,
-      nowIso()
+      nowIso(),
+      recallNote
     );
     id = result.lastInsertRowId;
     await setObjectiveExams(db, id, examIds);
@@ -150,10 +164,11 @@ export async function updateObjective(
   db: SQLiteDatabase,
   id: number,
   text: string,
-  examIds: number[]
+  examIds: number[],
+  recallNote: string
 ): Promise<void> {
   await db.withTransactionAsync(async () => {
-    await db.runAsync('UPDATE objectives SET text = ? WHERE id = ?', text, id);
+    await db.runAsync('UPDATE objectives SET text = ?, recall_note = ? WHERE id = ?', text, recallNote, id);
     await setObjectiveExams(db, id, examIds);
   });
 }
