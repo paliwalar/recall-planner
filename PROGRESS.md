@@ -4,8 +4,8 @@
 
 - [x] **Phase 0 — Scaffold** (confirmed on iPhone and committed 2026-12-14)
 - [x] **Phase 1 — Data + manual entry** (confirmed on iPhone and committed 2026-12-14)
-- [x] **Phase 2 — Scheduler + Today + Review** (built 2026-12-14; waiting for phone test + commit)
-- [ ] Phase 3 — PDF upload + AI extraction
+- [x] **Phase 2 — Scheduler + Today + Review** (confirmed on iPhone and committed 2026-12-14)
+- [ ] **Phase 3 — PDF upload + AI extraction** (built and deployed; upload from a phone still to be tested)
 - [ ] Phase 4 — Notifications
 - [ ] Phase 5 — TestFlight (only after Apple Developer account is approved)
 
@@ -51,13 +51,49 @@
 - **Readiness definition unchanged for now:** the course list and the scheduler still use task.md's "rated 3 or 4". The user described ready as "all 4s". Open question: switch the definition (and the scheduler's target) to 4?
 - **"What I missed" note** per objective (migration 2: `objectives.recall_note`). Written on the Review screen after "I've recalled it" (so it can't give the answer away), saved with the rating, shown again at the next review, on the exam screen, and editable on the objective screen. One note per objective, not a history. This replaces task.md's "no explanations stored".
 
+### Phase 3
+- **Edge Function** in `supabase/functions/extract-objectives/`: `index.ts` (Deno; request handling and the Claude call) and `logic.ts` (prompt, output schema, validation, PDF checks; plain TypeScript, unit tested from `src/api/__tests__/extractLogic.test.ts`). Setup and deploy steps: `docs/supabase-setup.md`.
+- **Checked against current docs (2026-12-14):** model IDs `claude-haiku-5-5` (default) and `claude-sonnet-5-5`; PDFs go in a base64 `document` block before the text; the API allows 600 pages / 128 MB for these 1M-context models, so the 20 MB / 100 page limits are this app's own (task.md's "100 pages" was the old API limit).
+- **Uses the official Anthropic SDK** (`npm:@anthropic-ai/sdk`) with streaming, and **structured outputs** (`output_config.format`) so the reply is constrained to the JSON shape. The reply is still validated before returning.
+- **No prompt caching:** the static system prompt is about 500 tokens, right at the 512-token minimum for these models, so it would not cache or would save a fraction of a cent. Not padded, as task.md asks.
+- **Thinking/effort left at the model defaults**, so the same code works for Haiku and Sonnet. Thinking tokens are billed as output and show up in the logged `output_tokens`.
+- **Supabase limits (docs, 2026-12-14):** 150 s before a response must start, 150 s wall clock on Free (400 s Pro), 256 MB memory, 2 s CPU. No documented request-size limit. The function gives up on Claude after 140 s and returns a "split this PDF" error. This time limit is more likely to bite than the page limit.
+- **Page limit check is an estimate:** counts `/Type /Page` markers; PDFs that compress them can't be counted up front.
+- **JWT verification is off** for the function (no user accounts); it checks `x-app-secret` itself.
+- **Upload** uses `expo/fetch` with a `File` from `expo-file-system` in `FormData` (the documented SDK 58 way), so the PDF is not loaded into JS memory.
+- **Low-confidence objectives are highlighted** on the review screen; the confidence is not stored.
+- **Deleting a note** asks whether to keep or delete its objectives.
+
+### Phase 3 additions (requested 2026-12-25)
+- **No repeats across documents:** the app sends the course's existing objectives (id + text) with each PDF. Claude leaves out ones that test the same thing and returns their ids in `already_covered`; `parseExtraction` in `logic.ts` also drops exact repeats itself. All in the one request, no tool call.
+- **Repeated objectives still get the new exams:** the upload screen lists them under "Already in this course" (each can be unticked), and saving links them to the ticked exams. Ratings and existing links are kept. Migration 3 adds `note_shared_objectives` to remember them.
+- **Tag a whole document to exams:** tapping a document on the course screen opens `src/app/note/[id].tsx`. Ticking an exam links every objective in the document; unticking unlinks them all, including ones shared with another document.
+- **Deleting a document with its objectives** keeps any objective another document also covers.
+- **Professor's objective lists** keep their original wording (rule in `SYSTEM_PROMPT`).
+- **Secrets are trimmed** in the function, because pasting into a dashboard can add a line break.
+- **Objectives must not give away the answer** (rule in `SYSTEM_PROMPT`, added after a live test showed some that did).
+
+### Scheduler change (requested 2027-01-01)
+- **Exam cap is a third of the days left**, not half as in task.md (user's choice: more reviews before each exam). `EXAM_FRACTION` in `src/scheduler/review.ts`.
+- **Repeated 4s lengthen the gap:** 7, 14, then 28 days at most (`MAX_INTERVAL_DAYS`), for cumulative finals. It doubles the gap actually remembered rather than counting 4s, so 4s on neighbouring days before a midterm don't add up to a 28-day gap. Any lower rating resets it. The exam cap still applies.
+- **Existing due dates are not recalculated;** each objective picks up the new rule at its next review.
+- **FSRS (Anki's algorithm) considered and put off:** it doesn't know about exam dates, and most exams are 2-4 weeks away. Revisit after a semester of review history.
+
+## Before anyone else can install the app
+
+- Replace the shared app secret with per-user sign-in, and add per-user daily limits in the function.
+
 ## Known issues
 
-- Phase 2 has not been tried on a real device since the additions above.
-- The Notes section on the course screen comes in Phase 3.
+- Not tested yet: PDF upload from a phone, handwritten notes, large files. Live tests so far used two small typed PDFs.
+- Near-repeats with different wording can get through when several documents overlap; the review screen is where they get caught.
+- Server-side bundling (`--use-api`) has a 5 MB limit; if a deploy ever exceeds it, switch the function to a plain `fetch` call.
 - Changing an objective's exam links does not recalculate its `next_due`; it is corrected at its next review.
+- Lint is not set up.
 
 ## Next steps
 
-1. Confirm Phase 2 on the iPhone (checklist in chat), sign off the two scheduler changes above, then commit.
-2. Phase 3: Supabase Edge Function, PDF upload, editable extraction results, link to exams.
+1. Upload a real handwritten PDF from the phone (course > Notes > Add PDF) to finish Phase 3.
+2. Phase 4: daily local notification with the morning summary; reminder time on the Settings screen.
+
+Private working notes are in `NOTES.private.md`, which is not in git.
