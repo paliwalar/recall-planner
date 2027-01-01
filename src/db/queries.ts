@@ -89,6 +89,164 @@ export async function deleteExam(db: SQLiteDatabase, id: number): Promise<void> 
   await db.runAsync('DELETE FROM exams WHERE id = ?', id);
 }
 
+// ---------- Notes (uploaded PDFs) ----------
+
+export type Note = {
+  id: number;
+  course_id: number;
+  title: string;
+  source_filename: string;
+  page_count: number | null;
+  created_at: string;
+};
+export type NoteListItem = Note & { objective_count: number };
+
+// "The objectives in a document" always means both kinds: the ones created
+// from it, and the ones the course already had that it also covers.
+const IN_NOTE = `(o.note_id = n.id OR EXISTS (
+  SELECT 1 FROM note_shared_objectives s WHERE s.note_id = n.id AND s.objective_id = o.id))`;
+
+export function listNotes(db: SQLiteDatabase, courseId: number): Promise<NoteListItem[]> {
+  return db.getAllAsync<NoteListItem>(
+    `SELECT n.*, (SELECT COUNT(*) FROM objectives o WHERE ${IN_NOTE}) AS objective_count
+     FROM notes n WHERE n.course_id = ? ORDER BY n.created_at, n.id`,
+    courseId
+  );
+}
+
+export function getNote(db: SQLiteDatabase, id: number): Promise<Note | null> {
+  return db.getFirstAsync<Note>('SELECT * FROM notes WHERE id = ?', id);
+}
+
+export function listNoteObjectives(db: SQLiteDatabase, noteId: number): Promise<Objective[]> {
+  return db.getAllAsync<Objective>(
+    `SELECT o.* FROM objectives o JOIN notes n ON n.id = ?
+     WHERE ${IN_NOTE}
+     ORDER BY o.created_at, o.source_page, o.id`,
+    noteId
+  );
+}
+
+/** For each exam: how many of the document's objectives are linked to it. */
+export async function getNoteExamCounts(db: SQLiteDatabase, noteId: number): Promise<Map<number, number>> {
+  const rows = await db.getAllAsync<{ exam_id: number; count: number }>(
+    `SELECT oe.exam_id, COUNT(*) AS count
+     FROM objectives o
+     JOIN notes n ON n.id = ?
+     JOIN objective_exams oe ON oe.objective_id = o.id
+     WHERE ${IN_NOTE}
+     GROUP BY oe.exam_id`,
+    noteId
+  );
+  return new Map(rows.map((row) => [row.exam_id, row.count]));
+}
+
+/** Tags a whole document: links (or unlinks) all of its objectives to one exam. */
+export async function setNoteExam(
+  db: SQLiteDatabase,
+  noteId: number,
+  examId: number,
+  linked: boolean
+): Promise<void> {
+  if (linked) {
+    // OR IGNORE skips the objectives that are linked already.
+    await db.runAsync(
+      `INSERT OR IGNORE INTO objective_exams (objective_id, exam_id)
+       SELECT o.id, ? FROM objectives o JOIN notes n ON n.id = ? WHERE ${IN_NOTE}`,
+      examId,
+      noteId
+    );
+  } else {
+    await db.runAsync(
+      `DELETE FROM objective_exams WHERE exam_id = ? AND objective_id IN (
+         SELECT o.id FROM objectives o JOIN notes n ON n.id = ? WHERE ${IN_NOTE})`,
+      examId,
+      noteId
+    );
+  }
+}
+
+type NewNote = {
+  courseId: number;
+  title: string;
+  sourceFilename: string;
+  objectives: { text: string; sourcePage: number | null }[];
+  /** Objectives the course already had that these notes also cover. */
+  sharedObjectiveIds: number[];
+  /** Every objective above, new or shared, is linked to these exams. */
+  examIds: number[];
+};
+
+/** Saves a note and all of its objectives in one go (all or nothing). */
+export async function createNoteWithObjectives(db: SQLiteDatabase, note: NewNote): Promise<number> {
+  // page_count = the highest page any objective came from (no PDF library needed).
+  const pages = note.objectives.map((o) => o.sourcePage ?? 0);
+  const pageCount = pages.length > 0 && Math.max(...pages) > 0 ? Math.max(...pages) : null;
+  const createdAt = nowIso();
+  let noteId = 0;
+
+  await db.withTransactionAsync(async () => {
+    const result = await db.runAsync(
+      'INSERT INTO notes (course_id, title, source_filename, page_count, created_at) VALUES (?, ?, ?, ?, ?)',
+      note.courseId,
+      note.title,
+      note.sourceFilename,
+      pageCount,
+      createdAt
+    );
+    noteId = result.lastInsertRowId;
+
+    // Inserted in list order with the same created_at, so the scheduler
+    // introduces them in the order of the notes (page, then id).
+    for (const objective of note.objectives) {
+      const inserted = await db.runAsync(
+        `INSERT INTO objectives (course_id, note_id, text, source_page, rating, created_at)
+         VALUES (?, ?, ?, ?, 0, ?)`,
+        note.courseId,
+        noteId,
+        objective.text,
+        objective.sourcePage,
+        createdAt
+      );
+      await setObjectiveExams(db, inserted.lastInsertRowId, note.examIds);
+    }
+
+    // Shared objectives keep the exams they already have and gain these ones.
+    for (const objectiveId of note.sharedObjectiveIds) {
+      await db.runAsync(
+        'INSERT INTO note_shared_objectives (note_id, objective_id) VALUES (?, ?)',
+        noteId,
+        objectiveId
+      );
+      for (const examId of note.examIds) {
+        await db.runAsync(
+          'INSERT OR IGNORE INTO objective_exams (objective_id, exam_id) VALUES (?, ?)',
+          objectiveId,
+          examId
+        );
+      }
+    }
+  });
+  return noteId;
+}
+
+/**
+ * Deletes a note. Its objectives are kept unless `deleteObjectives` is true,
+ * and even then the ones another document also covers are kept.
+ */
+export async function deleteNote(db: SQLiteDatabase, noteId: number, deleteObjectives: boolean): Promise<void> {
+  await db.withTransactionAsync(async () => {
+    if (deleteObjectives) {
+      await db.runAsync(
+        `DELETE FROM objectives WHERE note_id = ?
+         AND id NOT IN (SELECT objective_id FROM note_shared_objectives)`,
+        noteId
+      );
+    }
+    await db.runAsync('DELETE FROM notes WHERE id = ?', noteId); // remaining objectives get note_id = NULL
+  });
+}
+
 // ---------- Objectives ----------
 
 export function listObjectives(db: SQLiteDatabase, courseId: number): Promise<ObjectiveListItem[]> {

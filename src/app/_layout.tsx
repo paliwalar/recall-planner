@@ -19,6 +19,8 @@ export default function RootLayout() {
         <Stack.Screen name="exam/[id]" options={{ title: 'Exam' }} />
         <Stack.Screen name="exam/edit" options={{ title: 'Exam' }} />
         <Stack.Screen name="objective/edit" options={{ title: 'Objective' }} />
+        <Stack.Screen name="note/[id]" options={{ title: 'Document' }} />
+        <Stack.Screen name="note/add" options={{ title: 'Add notes' }} />
         <Stack.Screen name="review" options={{ title: 'Review', headerBackTitle: 'Stop' }} />
       </Stack>
     </SQLiteProvider>

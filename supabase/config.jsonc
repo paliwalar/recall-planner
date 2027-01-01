@@ -1,0 +1,14 @@
+{
+  "$schema": "https://supabase.com/schemas/config/v1.json",
+  // Only the Edge Function is used from Supabase (no database, auth or local stack),
+  // so this file is kept to the minimum.
+  "project_id": "recall-planner",
+
+  "functions": {
+    "extract-objectives": {
+      // The app has no user accounts, so there is no login token (JWT) to check.
+      // The function checks the x-app-secret header itself instead.
+      "verify_jwt": false
+    }
+  }
+}

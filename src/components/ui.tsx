@@ -97,6 +97,26 @@ export function Row({ title, subtitle, onPress, left }: RowProps) {
   );
 }
 
+type CheckRowProps = {
+  title: string;
+  subtitle?: string;
+  state: 'on' | 'off' | 'partly';
+  onPress: () => void;
+};
+
+/** A list line with a tick box in front. */
+export function CheckRow({ title, subtitle, state, onPress }: CheckRowProps) {
+  const mark = state === 'on' ? '\u2713' : state === 'partly' ? '\u2013' : '';
+  return (
+    <Row
+      title={title}
+      subtitle={subtitle}
+      onPress={onPress}
+      left={<Text style={[styles.checkbox, state !== 'off' && styles.checkboxOn]}>{mark}</Text>}
+    />
+  );
+}
+
 export function EmptyNote({ children }: { children: string }) {
   return <Text style={styles.empty}>{children}</Text>;
 }
@@ -161,6 +181,21 @@ const styles = StyleSheet.create({
   rowTitle: { fontSize: 17, color: colors.text },
   rowSubtitle: { fontSize: 14, color: colors.muted },
   chevron: { fontSize: 22, color: '#aaa' },
+
+  checkbox: {
+    width: 28,
+    height: 28,
+    borderRadius: 6,
+    borderWidth: 2,
+    borderColor: colors.border,
+    textAlign: 'center',
+    lineHeight: 24,
+    fontSize: 18,
+    fontWeight: '700',
+    color: '#fff',
+    overflow: 'hidden',
+  },
+  checkboxOn: { backgroundColor: colors.primary, borderColor: colors.primary },
 
   empty: { fontSize: 16, color: colors.muted, paddingVertical: 8 },
 

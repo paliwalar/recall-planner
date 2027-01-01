@@ -21,7 +21,7 @@ describe('migrations', () => {
   it('can run again without doing anything', async () => {
     await migrate(db);
     const row = await db.getFirstAsync<{ user_version: number }>('PRAGMA user_version');
-    expect(row!.user_version).toBe(2);
+    expect(row!.user_version).toBe(3);
   });
 
   it('creates the default settings', async () => {
@@ -79,6 +79,118 @@ describe('courses, exams and objectives', () => {
     for (const table of ['courses', 'exams', 'objectives', 'objective_exams', 'reviews']) {
       expect(await count(table)).toBe(0);
     }
+  });
+});
+
+describe('notes from a PDF', () => {
+  it('saves a note with its objectives, links them to the chosen exams, and keeps note order', async () => {
+    const course = await q.createCourse(db, 'Cardiology');
+    const exam = await q.createExam(db, course, 'Midterm', '2026-12-18');
+    const noteId = await q.createNoteWithObjectives(db, {
+      courseId: course,
+      title: 'Lecture 3',
+      sourceFilename: 'lecture3.pdf',
+      objectives: [
+        { text: 'Page two idea', sourcePage: 2 },
+        { text: 'Page one idea', sourcePage: 1 },
+        { text: 'Added by hand', sourcePage: null },
+      ],
+      sharedObjectiveIds: [],
+      examIds: [exam],
+    });
+
+    const [note] = await q.listNotes(db, course);
+    expect(note).toMatchObject({ id: noteId, title: 'Lecture 3', page_count: 2, objective_count: 3 });
+
+    const objectives = await q.listObjectives(db, course);
+    // Same created_at, so ordered by page (no page first), which is the order the scheduler uses.
+    expect(objectives.map((o) => o.text)).toEqual(['Added by hand', 'Page one idea', 'Page two idea']);
+    expect(objectives.every((o) => o.note_id === noteId && o.exam_names === 'Midterm')).toBe(true);
+  });
+
+  it('can delete a note with or without its objectives', async () => {
+    const course = await q.createCourse(db, 'Cardiology');
+    const make = () =>
+      q.createNoteWithObjectives(db, {
+        courseId: course,
+        title: 'N',
+        sourceFilename: 'n.pdf',
+        objectives: [{ text: 'A', sourcePage: 1 }],
+        sharedObjectiveIds: [],
+        examIds: [],
+      });
+
+    await q.deleteNote(db, await make(), false);
+    expect(await count('notes')).toBe(0);
+    expect((await q.listObjectives(db, course)).map((o) => o.note_id)).toEqual([null]);
+
+    await q.deleteNote(db, await make(), true);
+    expect(await count('objectives')).toBe(1); // only the one kept earlier
+  });
+});
+
+describe('a second document that overlaps the first', () => {
+  async function setUp() {
+    const course = await q.createCourse(db, 'Cardiology');
+    const midterm = await q.createExam(db, course, 'Midterm', '2026-12-18');
+    const final = await q.createExam(db, course, 'Final', '2027-01-20');
+    const base = { courseId: course, sourceFilename: 'x.pdf' };
+    const first = await q.createNoteWithObjectives(db, {
+      ...base,
+      title: 'First',
+      objectives: [{ text: 'Only in first', sourcePage: 1 }, { text: 'In both', sourcePage: 2 }],
+      sharedObjectiveIds: [],
+      examIds: [midterm],
+    });
+    const shared = (await q.listObjectives(db, course)).find((o) => o.text === 'In both')!.id;
+    await recordReview(db, shared, 3, '2026-12-01');
+    const second = await q.createNoteWithObjectives(db, {
+      ...base,
+      title: 'Second',
+      objectives: [{ text: 'Only in second', sourcePage: 1 }],
+      sharedObjectiveIds: [shared],
+      examIds: [final],
+    });
+    const linksByText = async () =>
+      Object.fromEntries((await q.listObjectives(db, course)).map((o) => [o.text, o.exam_names]));
+    return { course, midterm, final, first, second, shared, linksByText };
+  }
+
+  it('adds no copy, keeps the rating, and links the shared objective to both exams', async () => {
+    const { course, second, shared, linksByText } = await setUp();
+    expect(await linksByText()).toEqual({
+      'Only in first': 'Midterm',
+      'In both': 'Midterm, Final',
+      'Only in second': 'Final',
+    });
+    expect((await q.getObjective(db, shared))!.rating).toBe(3);
+    expect((await q.listNotes(db, course)).map((n) => n.objective_count)).toEqual([2, 2]);
+    expect((await q.listNoteObjectives(db, second)).map((o) => o.text).sort()).toEqual(['In both', 'Only in second']);
+  });
+
+  it('tags and untags a whole document, for several exams', async () => {
+    const { midterm, final, first, second, linksByText } = await setUp();
+    expect(await q.getNoteExamCounts(db, first)).toEqual(new Map([[midterm, 2], [final, 1]]));
+
+    await q.setNoteExam(db, first, final, true);
+    expect((await q.getNoteExamCounts(db, first)).get(final)).toBe(2);
+    expect((await linksByText())['Only in first']).toBe('Midterm, Final');
+
+    await q.setNoteExam(db, second, final, false);
+    expect((await q.getNoteExamCounts(db, second)).get(final)).toBeUndefined();
+    expect(await linksByText()).toEqual({
+      'Only in first': 'Midterm, Final',
+      'In both': 'Midterm',
+      'Only in second': null,
+    });
+  });
+
+  it('keeps a shared objective when the document it came from is deleted', async () => {
+    const { first, second, linksByText } = await setUp();
+    await q.deleteNote(db, first, true);
+    expect(Object.keys(await linksByText()).sort()).toEqual(['In both', 'Only in second']);
+    await q.deleteNote(db, second, true);
+    expect(Object.keys(await linksByText())).toEqual(['In both']); // belongs to no document any more
   });
 });
 

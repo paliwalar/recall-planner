@@ -74,6 +74,17 @@ const MIGRATIONS: string[] = [
   `
   ALTER TABLE objectives ADD COLUMN recall_note TEXT NOT NULL DEFAULT '';
   `,
+
+  // 3: objectives a document covers that were already in the course when it was
+  // added (they belong to an earlier document, or were typed in by hand)
+  `
+  CREATE TABLE note_shared_objectives (
+    note_id INTEGER NOT NULL REFERENCES notes(id) ON DELETE CASCADE,
+    objective_id INTEGER NOT NULL REFERENCES objectives(id) ON DELETE CASCADE,
+    PRIMARY KEY (note_id, objective_id)
+  );
+  CREATE INDEX note_shared_objectives_objective ON note_shared_objectives(objective_id);
+  `,
 ];
 
 /** Runs when the app opens the database, before any screen is shown. */

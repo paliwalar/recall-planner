@@ -5,7 +5,7 @@ import { useSQLiteContext } from 'expo-sqlite';
 import { Screen } from '@/components/Screen';
 import { Button, EmptyNote, Row, SectionHeader } from '@/components/ui';
 import { describeRating } from '@/components/ratings';
-import { getCourse, listExams, listObjectives } from '@/db/queries';
+import { getCourse, listExams, listNotes, listObjectives } from '@/db/queries';
 import { loadSchedulerData } from '@/db/schedule';
 import { useFocusLoad } from '@/hooks/useFocusLoad';
 import { formatDateForDisplay } from '@/scheduler/dates';
@@ -18,19 +18,20 @@ export default function CourseDetailScreen() {
   const courseId = Number(params.id);
 
   const data = useFocusLoad(async () => {
-    const [course, exams, objectives, schedulerData] = await Promise.all([
+    const [course, exams, notes, objectives, schedulerData] = await Promise.all([
       getCourse(db, courseId),
       listExams(db, courseId),
+      listNotes(db, courseId),
       listObjectives(db, courseId),
       loadSchedulerData(db),
     ]);
     // Readiness per exam: % of its objectives rated 3 or 4 ("—" if it has none).
     const readiness = new Map(exams.map((exam) => [exam.id, examReadiness(exam.id, schedulerData.objectives)]));
-    return { course, exams, objectives, readiness };
+    return { course, exams, notes, objectives, readiness };
   }, [db, courseId]);
 
   if (!data) return <Screen>{null}</Screen>;
-  const { course, exams, objectives, readiness } = data;
+  const { course, exams, notes, objectives, readiness } = data;
   if (!course) {
     return (
       <Screen>
@@ -59,6 +60,26 @@ export default function CourseDetailScreen() {
           }`}
           // Opens the exam's breakdown; editing the exam is a button on that screen.
           onPress={() => router.push({ pathname: '/exam/[id]', params: { id: exam.id } })}
+        />
+      ))}
+
+      <SectionHeader
+        title="Notes"
+        actionLabel="Add PDF"
+        onAction={() => router.push({ pathname: '/note/add', params: { courseId } })}
+      />
+      {notes.length === 0 ? (
+        <EmptyNote>No notes yet. Add a PDF to turn it into objectives automatically.</EmptyNote>
+      ) : null}
+      {notes.map((note) => (
+        <Row
+          key={note.id}
+          title={note.title}
+          subtitle={`${note.objective_count} objective${note.objective_count === 1 ? '' : 's'}${
+            note.page_count ? ` · ${note.page_count} page${note.page_count === 1 ? '' : 's'}` : ''
+          }`}
+          // Opens the document: tag it to exams, see its objectives, delete it.
+          onPress={() => router.push({ pathname: '/note/[id]', params: { id: note.id } })}
         />
       ))}
 
