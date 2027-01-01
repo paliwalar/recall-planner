@@ -6,7 +6,7 @@ An iPhone/iPad study app for material you need to **explain**, not just memorize
 
 ## The problem
 
-Flashcards work well for facts, but much of advanced coursework is about explaining processes. This project started with a medical student who liked the Feynman method (explain it as if you were teaching it) and was practicing it in Claude chat. That helped, but it was hard to organize, and there was no good way to track what she could actually explain or what to revisit before an exam.
+Flashcards work well for facts, but much of advanced coursework is about explaining processes. This project started with a student pursuing advanced studies in medicine who liked the Feynman method (explain it as if you were teaching it) and was practicing it in Claude chat. That helped, but it was hard to organize, and there was no good way to track what she could actually explain or what to revisit before an exam.
 
 ## How it works
 
