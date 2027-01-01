@@ -250,9 +250,10 @@ export function forecastDays(input: PlanInput, days: number): ForecastDay[] {
     });
     for (const { objective, exam } of plan.items) {
       const rating = objective.rating === 0 ? ASSUMED_FIRST_RATING : objective.rating;
+      // Worked out first, because it needs the rating and date from before this review.
+      objective.nextDue = nextDueAfterReview(rating, date, exam.date, objective);
       objective.rating = rating;
       objective.lastReviewed = date;
-      objective.nextDue = nextDueAfterReview(rating, date, exam.date);
     }
   }
   return forecast;

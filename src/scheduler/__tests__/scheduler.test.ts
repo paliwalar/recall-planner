@@ -1,4 +1,4 @@
-import { addDays } from '../dates';
+import { addDays, daysBetween } from '../dates';
 import { buildAheadPlan, buildPlan, estimateMinutes, examReadiness, forecastDays, newPerDay } from '../plan';
 import { examFor, nextDueAfterReview } from '../review';
 import type { Plan, SchedulerExam, SchedulerObjective } from '../types';
@@ -34,9 +34,9 @@ function ids(plan: Plan): number[] {
 /** Pretends the user reviews everything in a plan, giving each objective `rating`. */
 function reviewAll(plan: Plan, today: string, rating: number): void {
   for (const item of plan.items) {
+    item.objective.nextDue = nextDueAfterReview(rating, today, item.exam.date, item.objective);
     item.objective.rating = rating;
     item.objective.lastReviewed = today;
-    item.objective.nextDue = nextDueAfterReview(rating, today, item.exam.date);
   }
 }
 
@@ -49,14 +49,16 @@ describe('nextDueAfterReview', () => {
     expect(nextDueAfterReview(4, TODAY, farExam)).toBe('2026-03-08');
   });
 
-  it('caps the interval at half the days left as the exam approaches', () => {
-    // 10 days left → at most 5 days
-    expect(nextDueAfterReview(4, TODAY, addDays(TODAY, 10))).toBe(addDays(TODAY, 5));
-    // 6 days left → at most 3 days
-    expect(nextDueAfterReview(4, TODAY, addDays(TODAY, 6))).toBe(addDays(TODAY, 3));
-    expect(nextDueAfterReview(3, TODAY, addDays(TODAY, 6))).toBe(addDays(TODAY, 3));
-    // 5 days left → at most 2 days
-    expect(nextDueAfterReview(3, TODAY, addDays(TODAY, 5))).toBe(addDays(TODAY, 2));
+  it('caps the interval at a third of the days left as the exam approaches', () => {
+    // 14 days left → at most 4 days
+    expect(nextDueAfterReview(4, TODAY, addDays(TODAY, 14))).toBe(addDays(TODAY, 4));
+    // 10 days left → at most 3 days
+    expect(nextDueAfterReview(4, TODAY, addDays(TODAY, 10))).toBe(addDays(TODAY, 3));
+    // 6 days left → at most 2 days
+    expect(nextDueAfterReview(4, TODAY, addDays(TODAY, 6))).toBe(addDays(TODAY, 2));
+    expect(nextDueAfterReview(3, TODAY, addDays(TODAY, 6))).toBe(addDays(TODAY, 2));
+    // 5 days left → 1 day
+    expect(nextDueAfterReview(3, TODAY, addDays(TODAY, 5))).toBe(addDays(TODAY, 1));
     // 3 days left → 1 day
     expect(nextDueAfterReview(4, TODAY, addDays(TODAY, 3))).toBe(addDays(TODAY, 1));
     // a low rating is not lengthened by the cap
@@ -90,6 +92,37 @@ describe('nextDueAfterReview', () => {
 
   it('uses the plain interval when there is no upcoming exam', () => {
     expect(nextDueAfterReview(3, TODAY, null)).toBe('2026-03-05');
+  });
+
+  it('grows the gap 7 → 14 → 28 (and no further) while on-time reviews are rated 4', () => {
+    const farExam = addDays(TODAY, 365);
+    let previous = { rating: 0, lastReviewed: null as string | null };
+    let today = TODAY;
+    const gaps: number[] = [];
+    for (let i = 0; i < 4; i++) {
+      const due = nextDueAfterReview(4, today, farExam, previous);
+      gaps.push(daysBetween(today, due));
+      previous = { rating: 4, lastReviewed: today };
+      today = due;
+    }
+    expect(gaps).toEqual([7, 14, 28, 28]);
+  });
+
+  it('only grows the gap for a 4 after a 4', () => {
+    const farExam = addDays(TODAY, 365);
+    const after = (rating: number) => ({ rating, lastReviewed: addDays(TODAY, -14) });
+    expect(nextDueAfterReview(3, TODAY, farExam, after(4))).toBe(addDays(TODAY, 4));
+    expect(nextDueAfterReview(4, TODAY, farExam, after(3))).toBe(addDays(TODAY, 7));
+  });
+
+  it('does not grow the gap for 4s on neighbouring days', () => {
+    const previous = { rating: 4, lastReviewed: addDays(TODAY, -1) };
+    expect(nextDueAfterReview(4, TODAY, addDays(TODAY, 365), previous)).toBe(addDays(TODAY, 7));
+  });
+
+  it('still caps a grown gap at a third of the days left', () => {
+    const previous = { rating: 4, lastReviewed: addDays(TODAY, -14) };
+    expect(nextDueAfterReview(4, TODAY, addDays(TODAY, 30), previous)).toBe(addDays(TODAY, 10));
   });
 
   it('rejects ratings outside 1-4', () => {
@@ -161,7 +194,8 @@ describe('new objectives', () => {
 
     // Next day: 2 unrated, 4 days left → quota 1. Objective 2 was created before objective 1.
     const day2 = buildPlan({ today: addDays(TODAY, 1), exams, objectives, dailyMinutesCap: 100 });
-    expect(ids(day2)).toEqual([2]);
+    // (3 and 4 are back as well, for review: with the exam this close, gaps are one day.)
+    expect(day2.items.filter((item) => item.isNew).map((item) => item.objective.id)).toEqual([2]);
   });
 
   it('spreads new objectives over the days and introduces all of them by examDate − 2', () => {

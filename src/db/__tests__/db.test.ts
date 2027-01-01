@@ -245,6 +245,16 @@ describe('reviewing', () => {
     expect(await count('reviews')).toBe(1);
   });
 
+  it('uses the saved previous review to lengthen the gap after repeated 4s', async () => {
+    const course = await q.createCourse(db, 'Finals');
+    const exam = await q.createExam(db, course, 'Final', '2027-12-01');
+    const id = await q.createObjective(db, course, 'Text', [exam]);
+    await recordReview(db, id, 4, '2026-12-01');
+    expect((await q.getObjective(db, id))!.next_due).toBe('2026-12-08');
+    await recordReview(db, id, 4, '2026-12-08');
+    expect((await q.getObjective(db, id))!.next_due).toBe('2026-12-22');
+  });
+
   it('saves the "what I missed" note with a review, and keeps it when none is given', async () => {
     await recordReview(db, objectiveIds[0], 2, TODAY, 'Mixed up systole and diastole');
     expect((await q.getObjective(db, objectiveIds[0]))!.recall_note).toBe('Mixed up systole and diastole');

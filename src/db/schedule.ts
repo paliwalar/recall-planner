@@ -3,7 +3,7 @@
 import type { SQLiteDatabase } from 'expo-sqlite';
 
 import { buildAheadPlan, buildPlan, forecastDays } from '@/scheduler/plan';
-import { examFor, nextDueAfterReview } from '@/scheduler/review';
+import { examFor, nextDueAfterReview, type PreviousReview } from '@/scheduler/review';
 import type {
   AheadPlan,
   ForecastDay,
@@ -121,7 +121,12 @@ export async function recordReview(
   );
   const examsById = new Map(exams.map((exam) => [exam.id, exam]));
   const target = examFor({ examIds: exams.map((exam) => exam.id) }, examsById, today);
-  const nextDue = nextDueAfterReview(rating, today, target?.date ?? null);
+  // The rating and date before this review: repeated 4s earn longer gaps.
+  const previous = await db.getFirstAsync<PreviousReview>(
+    'SELECT rating, last_reviewed AS lastReviewed FROM objectives WHERE id = ?',
+    objectiveId
+  );
+  const nextDue = nextDueAfterReview(rating, today, target?.date ?? null, previous);
 
   await db.withTransactionAsync(async () => {
     await db.runAsync(
